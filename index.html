@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>BIG VKIE — FLOTA TO JEDYNY BÓG</title>
+<style>
+  :root{
+    --neon:#00ffae;
+    --gold:#ffd23f;
+    --red:#ff2d55;
+    --bg0:#06070d;
+    --bg1:#11132a;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--bg0);overflow:hidden;
+    font-family:"Segoe UI",system-ui,Arial,sans-serif;color:#fff;
+    touch-action:none;user-select:none}
+  #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+  canvas{display:block;background:
+      radial-gradient(120% 80% at 50% -10%, #1b1f44 0%, var(--bg1) 40%, var(--bg0) 100%);
+      box-shadow:0 0 80px rgba(0,255,174,.08) inset;
+      max-width:100%;max-height:100%}
+
+  /* overlay screens */
+  .screen{position:absolute;inset:0;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;text-align:center;
+    padding:24px;gap:14px;
+    background:radial-gradient(120% 100% at 50% 0%, rgba(0,0,0,.55), rgba(0,0,0,.9));
+    backdrop-filter:blur(2px)}
+  .hidden{display:none!important}
+  h1{margin:0;font-size:clamp(34px,9vw,72px);font-weight:900;letter-spacing:3px;
+    line-height:.92;
+    background:linear-gradient(180deg,#fff,var(--gold));
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    text-shadow:0 0 40px rgba(255,210,63,.35);font-style:italic}
+  h1 small{display:block;font-size:clamp(13px,3.4vw,20px);letter-spacing:6px;
+    color:var(--neon);-webkit-text-fill-color:var(--neon);margin-top:8px;font-style:normal}
+  .lyric{max-width:560px;font-style:italic;color:#cfd3ff;
+    font-size:clamp(14px,3.6vw,18px);line-height:1.5;opacity:.92}
+  .lyric b{color:var(--gold);font-style:normal}
+  button{cursor:pointer;border:0;border-radius:14px;padding:16px 34px;
+    font-size:clamp(17px,4.5vw,22px);font-weight:800;letter-spacing:1px;
+    color:#06070d;background:linear-gradient(180deg,var(--neon),#00c98a);
+    box-shadow:0 8px 0 #007a54,0 14px 30px rgba(0,255,174,.35);
+    transition:transform .06s,box-shadow .06s}
+  button:active{transform:translateY(6px);box-shadow:0 2px 0 #007a54,0 6px 14px rgba(0,255,174,.3)}
+  .small{font-size:clamp(12px,3.2vw,15px);color:#8a90c0;max-width:520px;line-height:1.6}
+  .tag{font-size:12px;letter-spacing:4px;color:var(--red);font-weight:800}
+  .stat{font-size:clamp(20px,6vw,30px);font-weight:900;color:#fff}
+  .stat b{color:var(--gold)}
+  .keys{display:flex;gap:18px;flex-wrap:wrap;justify-content:center;color:#9aa0d0;font-size:13px}
+  .kbd{display:inline-block;background:#1c2050;border:1px solid #343a78;border-radius:6px;
+    padding:2px 9px;margin:0 2px;font-weight:700;color:#fff}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game"></canvas>
+
+  <!-- START -->
+  <div id="startScreen" class="screen">
+    <div class="tag">B-I-G • V-K-I-E • LET'S GO</div>
+    <h1>FLOTA<br>TO JEDYNY BÓG<small>i nawet o tym nie debatuj</small></h1>
+    <p class="lyric">Łap <b>flotę</b>, zbijaj <b>papu</b> — ale nie daj się złamać.<br>
+       Omijaj <b>psy (👮)</b> i <b>plastik / fałszywki (💎)</b>, bo zabija Cię prawda.<br>
+       <b>„Sztuką jest się nie złamać”</b> — pilnuj paska reputacji.</p>
+    <div class="keys">
+      <span><span class="kbd">◄</span><span class="kbd">►</span> / <span class="kbd">A</span><span class="kbd">D</span> ruch</span>
+      <span>mysz / palec — przeciągnij</span>
+      <span><span class="kbd">P</span> pauza</span>
+    </div>
+    <button id="startBtn">WBIJAM ▶</button>
+    <p class="small">Działa w Chrome / Brave. Włącz dźwięk dla bitu.</p>
+  </div>
+
+  <!-- PAUSE -->
+  <div id="pauseScreen" class="screen hidden">
+    <h1 style="font-size:48px">PAUZA</h1>
+    <button id="resumeBtn">WRACAM ▶</button>
+  </div>
+
+  <!-- GAME OVER -->
+  <div id="overScreen" class="screen hidden">
+    <div class="tag" id="overTag">KLATKI JEBIĄ PORAŻKĄ</div>
+    <h1 style="font-size:clamp(30px,8vw,60px)" id="overTitle">ZŁAMAŁO CIĘ</h1>
+    <div class="stat">FLOTA: <b id="finalScore">0</b></div>
+    <div class="stat" style="font-size:18px">REKORD: <b id="bestScore">0</b></div>
+    <p class="lyric" id="overLyric"></p>
+    <button id="retryBtn">JESZCZE RAZ ▶</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  // ---------- canvas / sizing ----------
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  let W = 480, H = 800, DPR = 1;
+
+  function resize(){
+    const maxW = Math.min(window.innerWidth, 520);
+    const maxH = window.innerHeight;
+    // keep a tall portrait aspect ~ 9:15
+    let w = maxW, h = w * (15/9);
+    if (h > maxH){ h = maxH; w = h * (9/15); }
+    W = Math.round(w); H = Math.round(h);
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.style.width = W+'px';
+    canvas.style.height = H+'px';
+    canvas.width = Math.round(W*DPR);
+    canvas.height = Math.round(H*DPR);
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ---------- screens ----------
+  const startScreen = document.getElementById('startScreen');
+  const pauseScreen = document.getElementById('pauseScreen');
+  const overScreen  = document.getElementById('overScreen');
+
+  // ---------- audio (tiny web-audio beat + sfx) ----------
+  let AC = null, masterGain = null, beatTimer = null;
+  function initAudio(){
+    if (AC) return;
+    try{
+      AC = new (window.AudioContext||window.webkitAudioContext)();
+      masterGain = AC.createGain();
+      masterGain.gain.value = 0.5;
+      masterGain.connect(AC.destination);
+    }catch(e){ AC = null; }
+  }
+  function blip(freq, dur, type, vol){
+    if(!AC) return;
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = type||'square'; o.frequency.value = freq;
+    g.gain.value = 0.0001;
+    o.connect(g); g.connect(masterGain);
+    const t = AC.currentTime;
+    g.gain.exponentialRampToValueAtTime(vol||0.25, t+0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+(dur||0.12));
+    o.start(t); o.stop(t+(dur||0.12)+0.02);
+  }
+  function kick(){
+    if(!AC) return;
+    const o=AC.createOscillator(), g=AC.createGain();
+    o.type='sine'; o.connect(g); g.connect(masterGain);
+    const t=AC.currentTime;
+    o.frequency.setValueAtTime(150,t);
+    o.frequency.exponentialRampToValueAtTime(45,t+0.14);
+    g.gain.setValueAtTime(0.5,t);
+    g.gain.exponentialRampToValueAtTime(0.001,t+0.18);
+    o.start(t); o.stop(t+0.2);
+  }
+  function hat(){ if(!AC)return;
+    const b=AC.createBuffer(1,AC.sampleRate*0.03,AC.sampleRate);
+    const d=b.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,2);
+    const s=AC.createBufferSource(); s.buffer=b;
+    const g=AC.createGain(); g.gain.value=0.12; s.connect(g); g.connect(masterGain); s.start();
+  }
+  let beatStep=0;
+  function startBeat(){
+    if(!AC || beatTimer) return;
+    const bpm=140, stepDur=60/bpm/2; // 8th notes
+    beatTimer = setInterval(()=>{
+      if(state!=='play') return;
+      const s = beatStep%8;
+      if(s===0||s===4||s===6) kick();
+      hat();
+      if(s===2||s===6) blip(70,0.05,'triangle',0.08);
+      beatStep++;
+    }, stepDur*1000);
+  }
+  function stopBeat(){ if(beatTimer){clearInterval(beatTimer); beatTimer=null;} }
+
+  // ---------- game state ----------
+  let state = 'start'; // start | play | pause | over
+  let score=0, best=+(localStorage.getItem('vkie_best')||0);
+  let rep=100;                 // reputacja / health
+  let combo=0, comboTimer=0;
+  let speed=1, t=0, spawnTimer=0;
+  let items=[], pops=[], stars=[];
+  let shake=0;
+
+  // player (worek / postać łapiąca flotę)
+  const player = { x:W/2, y:0, w:74, h:30, vx:0, target:W/2 };
+
+  function resetPlayer(){
+    player.w = Math.max(56, W*0.16);
+    player.y = H - Math.max(70, H*0.11);
+    player.x = W/2; player.target = W/2;
+  }
+
+  // lyric lines unlocked by score
+  const lyricMilestones = [
+    {at:0,    txt:"„Chciałem tylko zbić tu flotę, a popularność to fatum”"},
+    {at:300,  txt:"„Ja swoje wytrenowałem, bo nie znam żadnych lifehack'ów”"},
+    {at:700,  txt:"„Flota to jedyny bóg i nawet o tym nie debatuj”"},
+    {at:1200, txt:"„Zjeść sztukę to nie sztuka, sztuką jest się nie złamać”"},
+    {at:1800, txt:"„W PL nie trzeba nam glocków, bo ludzi zabija prawda”"},
+    {at:2600, txt:"„Każdy track zamyka mordy, no i przyjąć wam to ciężko”"},
+    {at:3600, txt:"„Trzymam w rękach to, co kiedyś podobno nie było dla nas”"},
+  ];
+  let banner = {txt:'', timer:0};
+  let lastMilestone = -1;
+
+  const overLyrics = [
+    "„Te klatki jebią porażką, mordo, nie pachną lawendą.”",
+    "„Jak się kruszy lód pod nogą, wszyscy znikają chłopaku.”",
+    "„Nie chcę mówić o czasach, kiedy było mi ciężko... z pustą kielnią.”",
+    "„No i bardzo chętnie skroją cię, jak poniesiesz zwycięstwo.”",
+  ];
+
+  // ---------- spawning ----------
+  // types: cash(+), stack(+++), ice(slow/risk), cop(-), fake(-)
+  function spawn(){
+    const r = Math.random();
+    let type;
+    if (r < 0.50) type='cash';
+    else if (r < 0.60) type='stack';
+    else if (r < 0.78) type='cop';
+    else if (r < 0.92) type='fake';
+    else type='ice';
+    const size = (type==='stack')? 42 : 36;
+    items.push({
+      type,
+      x: 30 + Math.random()*(W-60),
+      y: -40,
+      r: size/2,
+      vy: (1.6 + Math.random()*1.2) * speed,
+      vx: (Math.random()-0.5)*1.2*speed,
+      spin: (Math.random()-0.5)*0.1,
+      rot: 0
+    });
+  }
+
+  function addPop(x,y,txt,color){
+    pops.push({x,y,txt,color,life:1});
+  }
+
+  // bg stars / city lights
+  function initStars(){
+    stars=[];
+    for(let i=0;i<60;i++){
+      stars.push({x:Math.random()*W,y:Math.random()*H,s:Math.random()*2+0.4,
+        sp:Math.random()*0.4+0.1, tw:Math.random()*Math.PI*2});
+    }
+  }
+
+  // ---------- input ----------
+  let keys={};
+  window.addEventListener('keydown', e=>{
+    if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(e.key)) e.preventDefault();
+    keys[e.key.toLowerCase()] = true;
+    if(e.key.toLowerCase()==='p'){ togglePause(); }
+  });
+  window.addEventListener('keyup', e=>{ keys[e.key.toLowerCase()] = false; });
+
+  function pointerX(e){
+    const rect = canvas.getBoundingClientRect();
+    const cx = (e.touches? e.touches[0].clientX : e.clientX) - rect.left;
+    return Math.max(0, Math.min(W, cx * (W/rect.width)));
+  }
+  let dragging=false;
+  function onDown(e){ if(state!=='play')return; dragging=true; player.target=pointerX(e); }
+  function onMove(e){ if(!dragging||state!=='play')return; player.target=pointerX(e); }
+  function onUp(){ dragging=false; }
+  canvas.addEventListener('mousedown',onDown);
+  canvas.addEventListener('mousemove',onMove);
+  window.addEventListener('mouseup',onUp);
+  canvas.addEventListener('touchstart',e=>{e.preventDefault();onDown(e);},{passive:false});
+  canvas.addEventListener('touchmove',e=>{e.preventDefault();onMove(e);},{passive:false});
+  canvas.addEventListener('touchend',onUp);
+
+  // ---------- flow ----------
+  function startGame(){
+    initAudio(); if(AC && AC.state==='suspended') AC.resume();
+    startBeat();
+    score=0; rep=100; combo=0; comboTimer=0; speed=1; t=0;
+    spawnTimer=0; items=[]; pops=[]; shake=0; lastMilestone=-1;
+    banner={txt:lyricMilestones[0].txt, timer:240}; lastMilestone=0;
+    resetPlayer(); initStars();
+    state='play';
+    startScreen.classList.add('hidden');
+    overScreen.classList.add('hidden');
+    pauseScreen.classList.add('hidden');
+  }
+  function gameOver(){
+    state='over'; stopBeat();
+    best=Math.max(best,Math.floor(score));
+    localStorage.setItem('vkie_best',best);
+    document.getElementById('finalScore').textContent=Math.floor(score);
+    document.getElementById('bestScore').textContent=best;
+    document.getElementById('overLyric').textContent=
+      overLyrics[Math.floor(Math.random()*overLyrics.length)];
+    overScreen.classList.remove('hidden');
+  }
+  function togglePause(){
+    if(state==='play'){ state='pause'; pauseScreen.classList.remove('hidden'); }
+    else if(state==='pause'){ state='play'; pauseScreen.classList.add('hidden'); }
+  }
+
+  document.getElementById('startBtn').onclick=startGame;
+  document.getElementById('retryBtn').onclick=startGame;
+  document.getElementById('resumeBtn').onclick=togglePause;
+
+  // ---------- update ----------
+  function update(){
+    t++;
+    // difficulty ramp
+    speed = 1 + Math.min(2.4, score/900);
+
+    // player movement (keys)
+    const kspeed = 9;
+    if(keys['arrowleft']||keys['a']) player.target -= kspeed;
+    if(keys['arrowright']||keys['d']) player.target += kspeed;
+    player.target = Math.max(player.w/2, Math.min(W-player.w/2, player.target));
+    player.x += (player.target - player.x)*0.35;
+
+    // spawn
+    spawnTimer -= 1;
+    const interval = Math.max(16, 42 - score/120);
+    if(spawnTimer<=0){ spawn(); spawnTimer=interval; }
+
+    // combo decay
+    if(comboTimer>0) comboTimer--; else combo=0;
+
+    // items
+    for(let i=items.length-1;i>=0;i--){
+      const it=items[i];
+      it.y += it.vy;
+      it.x += it.vx;
+      it.rot += it.spin;
+      if(it.x<it.r){it.x=it.r;it.vx*=-1;} if(it.x>W-it.r){it.x=W-it.r;it.vx*=-1;}
+
+      // catch test (player is a bar near bottom)
+      const caught = it.y+it.r > player.y-player.h/2 &&
+                     it.y-it.r < player.y+player.h/2 &&
+                     it.x > player.x-player.w/2-6 &&
+                     it.x < player.x+player.w/2+6;
+      if(caught){
+        handleCatch(it);
+        items.splice(i,1);
+        continue;
+      }
+      if(it.y-it.r > H+20){
+        // missed
+        if(it.type==='cash'||it.type==='stack'){ combo=0; }
+        items.splice(i,1);
+      }
+    }
+
+    // pops
+    for(let i=pops.length-1;i>=0;i--){
+      const p=pops[i]; p.y-=0.9; p.life-=0.02;
+      if(p.life<=0) pops.splice(i,1);
+    }
+
+    // stars
+    for(const s of stars){ s.y+=s.sp*speed; s.tw+=0.05; if(s.y>H){s.y=0;s.x=Math.random()*W;} }
+
+    if(shake>0) shake*=0.88;
+    if(banner.timer>0) banner.timer--;
+
+    // milestones
+    for(let m=0;m<lyricMilestones.length;m++){
+      if(score>=lyricMilestones[m].at && m>lastMilestone){
+        lastMilestone=m; banner={txt:lyricMilestones[m].txt,timer:260};
+        blip(880,0.1,'square',0.18); blip(1320,0.12,'square',0.14);
+      }
+    }
+
+    // score drip while alive
+    score += 0.15*speed;
+
+    if(rep<=0){ rep=0; gameOver(); }
+  }
+
+  function handleCatch(it){
+    switch(it.type){
+      case 'cash':{
+        combo++; comboTimer=120;
+        const gain = 25*(1+combo*0.12);
+        score += gain; rep = Math.min(100, rep+1.5);
+        addPop(it.x,it.y,'+'+Math.round(gain)+(combo>1?(' x'+combo):''),'#ffd23f');
+        blip(660+combo*20,0.08,'square',0.18);
+        break;
+      }
+      case 'stack':{
+        combo+=2; comboTimer=140;
+        const gain = 80*(1+combo*0.1);
+        score += gain; rep = Math.min(100, rep+4);
+        addPop(it.x,it.y,'PAPU +'+Math.round(gain),'#00ffae');
+        blip(520,0.06,'square',0.2); blip(780,0.1,'square',0.18);
+        break;
+      }
+      case 'ice':{
+        // kruszy się lód — small risk, slight slow + tiny rep loss but points
+        rep = Math.max(0, rep-6); score += 10; combo=0;
+        addPop(it.x,it.y,'LÓD! -6','#7fdfff');
+        shake=8; blip(200,0.18,'sawtooth',0.18);
+        break;
+      }
+      case 'cop':{
+        rep = Math.max(0, rep-22); combo=0; comboTimer=0;
+        addPop(it.x,it.y,'PSY! -22','#ff2d55');
+        shake=16; kick(); blip(120,0.25,'sawtooth',0.25);
+        break;
+      }
+      case 'fake':{
+        rep = Math.max(0, rep-14); combo=0;
+        addPop(it.x,it.y,'PLASTIK -14','#ff2d55');
+        shake=12; blip(160,0.2,'sawtooth',0.2);
+        break;
+      }
+    }
+  }
+
+  // ---------- draw ----------
+  function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);
+    ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+
+  function drawItem(it){
+    ctx.save();
+    ctx.translate(it.x,it.y);
+    ctx.rotate(it.rot);
+    const r=it.r;
+    if(it.type==='cash'){
+      // green cash note
+      ctx.fillStyle='#0c6b3f'; rr(-r,-r*0.62,r*2,r*1.24,5); ctx.fill();
+      ctx.strokeStyle='#2fe38a'; ctx.lineWidth=2; ctx.stroke();
+      ctx.fillStyle='#cfeede'; ctx.beginPath(); ctx.arc(0,0,r*0.42,0,7); ctx.fill();
+      ctx.fillStyle='#0c6b3f'; ctx.font='bold '+(r*0.7)+'px sans-serif';
+      ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText('zł',0,1);
+    } else if(it.type==='stack'){
+      // banded stack
+      for(let k=2;k>=0;k--){
+        ctx.fillStyle=k===0?'#13a05c':'#0c6b3f';
+        rr(-r+k*2,-r*0.6 - k*4, r*2, r*1.2, 5); ctx.fill();
+      }
+      ctx.fillStyle='#ffd23f'; rr(-r*0.5,-r*0.18,r,r*0.36,3); ctx.fill();
+      ctx.fillStyle='#0c6b3f'; ctx.font='bold '+(r*0.5)+'px sans-serif';
+      ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText('100',0,1);
+    } else if(it.type==='ice'){
+      ctx.fillStyle='rgba(127,223,255,.85)';
+      ctx.beginPath();
+      for(let a=0;a<6;a++){const an=a/6*Math.PI*2; const px=Math.cos(an)*r,py=Math.sin(an)*r;
+        a?ctx.lineTo(px,py):ctx.moveTo(px,py);}
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle='#e8feff'; ctx.lineWidth=2; ctx.stroke();
+    } else if(it.type==='cop'){
+      // police light
+      ctx.fillStyle='#0b1030'; ctx.beginPath(); ctx.arc(0,0,r,0,7); ctx.fill();
+      const fl = (Math.floor(t/8)%2===0);
+      ctx.fillStyle=fl?'#ff2d55':'#2d6bff';
+      ctx.beginPath(); ctx.arc(-r*0.4,0,r*0.45,0,7); ctx.fill();
+      ctx.fillStyle=fl?'#2d6bff':'#ff2d55';
+      ctx.beginPath(); ctx.arc(r*0.4,0,r*0.45,0,7); ctx.fill();
+      ctx.fillStyle='#fff'; ctx.font='bold '+(r*0.7)+'px sans-serif';
+      ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText('🚨',0,1);
+    } else if(it.type==='fake'){
+      // fake diamond (plastik)
+      ctx.fillStyle='#ff3b7b';
+      ctx.beginPath(); ctx.moveTo(0,-r); ctx.lineTo(r,0); ctx.lineTo(0,r); ctx.lineTo(-r,0);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle='#ffd0e2'; ctx.lineWidth=2; ctx.stroke();
+      ctx.fillStyle='#fff'; ctx.font='bold '+(r*0.6)+'px sans-serif';
+      ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText('?',0,1);
+    }
+    ctx.restore();
+  }
+
+  function drawPlayer(){
+    const x=player.x, y=player.y, w=player.w, h=player.h;
+    // glow
+    ctx.save();
+    ctx.shadowColor='rgba(255,210,63,.6)'; ctx.shadowBlur=20;
+    // money bag / catcher
+    ctx.fillStyle='#1b1f3a';
+    rr(x-w/2,y-h/2,w,h,10); ctx.fill();
+    ctx.shadowBlur=0;
+    ctx.fillStyle='var';
+    const grad=ctx.createLinearGradient(0,y-h/2,0,y+h/2);
+    grad.addColorStop(0,'#ffe98a'); grad.addColorStop(1,'#ffb01f');
+    rr(x-w/2+3,y-h/2+3,w-6,h-6,8); ctx.fillStyle=grad; ctx.fill();
+    // $ marks
+    ctx.fillStyle='#5a3b00'; ctx.font='bold 18px sans-serif';
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText('FLOTA', x, y+1);
+    ctx.restore();
+  }
+
+  function drawHUD(){
+    // score
+    ctx.textAlign='left'; ctx.textBaseline='top';
+    ctx.fillStyle='#fff'; ctx.font='900 26px sans-serif';
+    ctx.fillText(Math.floor(score)+'', 16, 14);
+    ctx.fillStyle='#8a90c0'; ctx.font='bold 11px sans-serif';
+    ctx.fillText('FLOTA', 18, 44);
+
+    // best
+    ctx.textAlign='right';
+    ctx.fillStyle='#6b6fa0'; ctx.font='bold 12px sans-serif';
+    ctx.fillText('REKORD '+best, W-16, 18);
+
+    // combo
+    if(combo>1){
+      ctx.textAlign='right'; ctx.fillStyle='#ffd23f';
+      ctx.font='900 20px sans-serif';
+      ctx.fillText('x'+combo, W-16, 38);
+    }
+
+    // reputacja bar
+    const bw=W-32, bh=14, bx=16, by=H-28;
+    ctx.fillStyle='rgba(255,255,255,.1)'; rr(bx,by,bw,bh,7); ctx.fill();
+    const rc = rep>50? '#00ffae' : rep>25? '#ffd23f' : '#ff2d55';
+    rr(bx,by,bw*(rep/100),bh,7); ctx.fillStyle=rc; ctx.fill();
+    ctx.fillStyle='#cfd3ff'; ctx.font='bold 10px sans-serif';
+    ctx.textAlign='left'; ctx.textBaseline='middle';
+    ctx.fillText('REPUTACJA — „nie złam się”', bx+6, by+bh/2+1);
+
+    // lyric banner
+    if(banner.timer>0){
+      const a = Math.min(1, banner.timer/40) * Math.min(1,(260-banner.timer)/20+0.2);
+      ctx.globalAlpha = Math.max(0,Math.min(1,a));
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillStyle='#11132a';
+      const tw = ctx.measureText? 0:0;
+      ctx.font='italic 700 15px sans-serif';
+      // wrap text
+      const words=banner.txt.split(' '); let lines=[],cur='';
+      for(const wd of words){ if(ctx.measureText(cur+wd).width>W-60){lines.push(cur);cur=wd+' ';}else cur+=wd+' ';}
+      lines.push(cur);
+      const lh=20, boxH=lines.length*lh+18, boxY=H*0.30;
+      ctx.fillStyle='rgba(10,12,28,.78)';
+      rr(20,boxY,W-40,boxH,12); ctx.fill();
+      ctx.strokeStyle='rgba(0,255,174,.4)'; ctx.lineWidth=1.5; ctx.stroke();
+      ctx.fillStyle='#ffe98a';
+      lines.forEach((ln,i)=>ctx.fillText(ln.trim(), W/2, boxY+12+i*lh+lh/2));
+      ctx.globalAlpha=1;
+    }
+  }
+
+  function drawBackground(){
+    // city skyline silhouette
+    ctx.fillStyle='rgba(255,255,255,.5)';
+    for(const s of stars){
+      ctx.globalAlpha = 0.3+0.4*Math.abs(Math.sin(s.tw));
+      ctx.fillRect(s.x,s.y,s.s,s.s);
+    }
+    ctx.globalAlpha=1;
+    // simple block buildings at bottom
+    ctx.fillStyle='rgba(8,9,18,.85)';
+    const base=H-10; let bx=0;
+    const seedH=[120,80,160,100,200,70,140,90,180];
+    let bi=0;
+    while(bx<W){
+      const bw=40+ (bi%3)*16;
+      const bh=seedH[bi%seedH.length];
+      ctx.fillRect(bx, base-bh, bw, bh);
+      // windows
+      ctx.fillStyle='rgba(255,210,63,.10)';
+      for(let wy=base-bh+10; wy<base-10; wy+=16)
+        for(let wx=bx+6; wx<bx+bw-8; wx+=14)
+          ctx.fillRect(wx,wy,6,8);
+      ctx.fillStyle='rgba(8,9,18,.85)';
+      bx+=bw+6; bi++;
+    }
+  }
+
+  function render(){
+    ctx.clearRect(0,0,W,H);
+    ctx.save();
+    if(shake>0.5){ ctx.translate((Math.random()-0.5)*shake,(Math.random()-0.5)*shake); }
+    drawBackground();
+    for(const it of items) drawItem(it);
+    drawPlayer();
+    // pops
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    for(const p of pops){
+      ctx.globalAlpha=Math.max(0,p.life);
+      ctx.fillStyle=p.color; ctx.font='900 18px sans-serif';
+      ctx.fillText(p.txt,p.x,p.y);
+    }
+    ctx.globalAlpha=1;
+    ctx.restore();
+    drawHUD();
+  }
+
+  // ---------- loop ----------
+  let acc=0, last=performance.now();
+  function loop(now){
+    const dt=Math.min(50, now-last); last=now;
+    acc+=dt;
+    while(acc>=16.67){
+      if(state==='play') update();
+      acc-=16.67;
+    }
+    render();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+})();
+</script>
+</body>
+</html>
